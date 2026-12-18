@@ -1,107 +1,98 @@
 from flask import Flask, render_template_string, request, jsonify
 import os
+import urllib.request
+import urllib.error
+import json
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "chave-secreta-openai-2026")
+
+AI_API_KEY = os.environ.get("AI_API_KEY") or os.environ.get("OPENAI_API_KEY") or ""
+AI_API_URL = os.environ.get("AI_API_URL") or "https://api.openai.com/v1/chat/completions"
+AI_MODEL = os.environ.get("AI_MODEL") or "gpt-4o-mini"
 
 HTML_PAGE = r"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>OpenAI — Assistente Inteligente</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OpenAI — Assistente de IA</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #0a0d14;
-    --bg-grad: radial-gradient(circle at 85% 0%, rgba(16, 185, 129, 0.12), transparent 45%),
-               radial-gradient(circle at 10% 100%, rgba(56, 189, 248, 0.08), transparent 45%);
-    --panel: rgba(16, 21, 32, 0.88);
-    --panel-solid: #111622;
-    --surface: rgba(255, 255, 255, 0.045);
-    --surface-hover: rgba(255, 255, 255, 0.09);
+    --bg: #070d12;
+    --bg-grad: radial-gradient(circle at 50% 18%, rgba(20, 184, 166, 0.16), transparent 45%),
+               radial-gradient(circle at 80% 85%, rgba(56, 189, 248, 0.1), transparent 45%);
+    --sidebar: #091217;
+    --panel: rgba(13, 24, 31, 0.88);
+    --card: rgba(15, 29, 38, 0.85);
+    --card-hover: rgba(24, 46, 60, 0.95);
     --text: #f1f5f9;
     --muted: #94a3b8;
-    --border: rgba(148, 163, 184, 0.14);
-    --accent: #10b981;
-    --accent-2: #34d399;
-    --accent-glow: rgba(16, 185, 129, 0.35);
-    --accent-text: #041d14;
-    --user-bg: linear-gradient(135deg, #10b981, #059669);
-    --user-text: #ffffff;
-    --ai-bg: rgba(255, 255, 255, 0.05);
+    --border: rgba(148, 163, 184, 0.16);
+    --accent: #14b8a6;
+    --accent-soft: rgba(20, 184, 166, 0.16);
+    --user-bg: #0d9488;
+    --ai-bg: rgba(15, 29, 38, 0.9);
     --danger: #f87171;
-    --danger-bg: rgba(239, 68, 68, 0.12);
-    --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+    --danger-bg: rgba(248, 113, 113, 0.12);
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   body[data-theme="azul"] {
-    --bg: #061124;
-    --bg-grad: radial-gradient(circle at 85% 0%, rgba(56, 189, 248, 0.18), transparent 48%),
-               radial-gradient(circle at 10% 100%, rgba(37, 99, 235, 0.14), transparent 48%);
-    --panel: rgba(9, 22, 46, 0.9);
-    --panel-solid: #0a1833;
+    --bg: #051024;
+    --bg-grad: radial-gradient(circle at 50% 18%, rgba(56, 189, 248, 0.18), transparent 48%);
+    --sidebar: #07162e;
+    --panel: rgba(10, 25, 52, 0.9);
+    --card: rgba(13, 32, 66, 0.88);
+    --card-hover: rgba(20, 48, 96, 0.96);
     --accent: #38bdf8;
-    --accent-2: #60a5fa;
-    --accent-glow: rgba(56, 189, 248, 0.35);
-    --accent-text: #031524;
-    --user-bg: linear-gradient(135deg, #0ea5e9, #2563eb);
-    --ai-bg: rgba(56, 189, 248, 0.07);
-    --border: rgba(56, 189, 248, 0.18);
+    --accent-soft: rgba(56, 189, 248, 0.16);
+    --user-bg: #0284c7;
   }
 
   body[data-theme="neon"] {
     --bg: #080412;
-    --bg-grad: radial-gradient(circle at 85% 0%, rgba(232, 121, 249, 0.2), transparent 48%),
-               radial-gradient(circle at 10% 100%, rgba(124, 58, 237, 0.18), transparent 48%);
-    --panel: rgba(16, 8, 34, 0.9);
-    --panel-solid: #120926;
+    --bg-grad: radial-gradient(circle at 50% 18%, rgba(217, 70, 239, 0.2), transparent 48%);
+    --sidebar: #0d061c;
+    --panel: rgba(20, 10, 40, 0.9);
+    --card: rgba(27, 14, 54, 0.88);
+    --card-hover: rgba(40, 21, 78, 0.96);
     --accent: #e879f9;
-    --accent-2: #c084fc;
-    --accent-glow: rgba(232, 121, 249, 0.45);
-    --accent-text: #22042b;
-    --user-bg: linear-gradient(135deg, #d946ef, #7c3aed);
-    --ai-bg: rgba(232, 121, 249, 0.07);
-    --border: rgba(232, 121, 249, 0.24);
+    --accent-soft: rgba(232, 121, 249, 0.18);
+    --user-bg: #a21caf;
   }
 
   body[data-theme="natalino"] {
-    --bg: #150608;
-    --bg-grad: radial-gradient(circle at 85% 0%, rgba(34, 197, 94, 0.14), transparent 48%),
-               radial-gradient(circle at 10% 100%, rgba(220, 38, 38, 0.16), transparent 48%);
-    --panel: rgba(28, 9, 12, 0.92);
-    --panel-solid: #210b0e;
+    --bg: #140507;
+    --bg-grad: radial-gradient(circle at 50% 18%, rgba(34, 197, 94, 0.14), transparent 45%),
+               radial-gradient(circle at 80% 80%, rgba(239, 68, 68, 0.14), transparent 45%);
+    --sidebar: #1a070a;
+    --panel: rgba(34, 10, 14, 0.9);
+    --card: rgba(44, 13, 18, 0.88);
+    --card-hover: rgba(62, 19, 26, 0.96);
     --accent: #22c55e;
-    --accent-2: #facc15;
-    --accent-glow: rgba(34, 197, 94, 0.35);
-    --accent-text: #041d0e;
-    --user-bg: linear-gradient(135deg, #dc2626, #991b1b);
-    --ai-bg: rgba(255, 255, 255, 0.055);
+    --accent-soft: rgba(34, 197, 94, 0.16);
+    --user-bg: #b91c1c;
     --border: rgba(250, 204, 21, 0.2);
   }
 
   body[data-theme="claro"] {
     --bg: #f1f5f9;
-    --bg-grad: radial-gradient(circle at 85% 0%, rgba(16, 185, 129, 0.1), transparent 45%),
-               radial-gradient(circle at 10% 100%, rgba(14, 165, 233, 0.08), transparent 45%);
+    --bg-grad: radial-gradient(circle at 50% 18%, rgba(13, 148, 136, 0.1), transparent 48%);
+    --sidebar: #ffffff;
     --panel: rgba(255, 255, 255, 0.92);
-    --panel-solid: #ffffff;
-    --surface: rgba(15, 23, 42, 0.045);
-    --surface-hover: rgba(15, 23, 42, 0.085);
+    --card: #ffffff;
+    --card-hover: #f8fafc;
     --text: #0f172a;
     --muted: #64748b;
-    --border: rgba(15, 23, 42, 0.1);
-    --accent: #059669;
-    --accent-2: #10b981;
-    --accent-glow: rgba(5, 150, 105, 0.22);
-    --accent-text: #ffffff;
-    --user-bg: linear-gradient(135deg, #10b981, #059669);
-    --user-text: #ffffff;
+    --border: rgba(15, 23, 42, 0.12);
+    --accent: #0d9488;
+    --accent-soft: rgba(13, 148, 136, 0.12);
+    --user-bg: #0d9488;
     --ai-bg: #ffffff;
-    --danger: #dc2626;
-    --danger-bg: rgba(220, 38, 38, 0.08);
   }
 
   * {
@@ -117,62 +108,43 @@ HTML_PAGE = r"""<!DOCTYPE html>
     background: var(--bg);
     background-image: var(--bg-grad);
     color: var(--text);
-    transition: background-color 0.4s var(--ease-spring), color 0.3s ease;
     overflow: hidden;
+    transition: background-color 0.35s var(--ease), color 0.25s ease;
   }
 
-  /* --- TELA DE CARREGAMENTO --- */
-  #loader {
+  /* --- LUZES DECORATIVAS --- */
+  .string-lights {
     position: fixed;
-    inset: 0;
-    z-index: 9999;
-    background: #070a10;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 22px;
     display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 18px;
-    transition: opacity 0.55s var(--ease-spring), visibility 0.55s ease;
-  }
-  #loader.hide {
-    opacity: 0;
-    visibility: hidden;
+    justify-content: space-around;
+    align-items: flex-start;
     pointer-events: none;
+    z-index: 45;
+    padding: 0 18px;
   }
-  .loader-wrap {
-    position: relative;
-    width: 60px;
-    height: 60px;
-  }
-  .loader-ring, .loader-ring-2 {
-    position: absolute;
-    inset: 0;
+  .bulb {
+    width: 8px;
+    height: 12px;
     border-radius: 50%;
-    border: 3px solid transparent;
+    margin-top: 2px;
+    animation: bulbGlow 2.2s ease-in-out infinite;
   }
-  .loader-ring {
-    border-top-color: #10b981;
-    border-right-color: #38bdf8;
-    animation: spin 1s linear infinite;
-  }
-  .loader-ring-2 {
-    inset: 8px;
-    border-bottom-color: #34d399;
-    border-left-color: rgba(56, 189, 248, 0.5);
-    animation: spinReverse 0.8s linear infinite;
-  }
-  .loader-brand {
-    font-size: 20px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    background: linear-gradient(90deg, #10b981, #38bdf8);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    animation: pulseSoft 1.6s ease-in-out infinite;
+  .bulb:nth-child(4n+1) { background: #ef4444; box-shadow: 0 2px 10px #ef4444; animation-delay: 0s; }
+  .bulb:nth-child(4n+2) { background: #22c55e; box-shadow: 0 2px 10px #22c55e; animation-delay: 0.4s; }
+  .bulb:nth-child(4n+3) { background: #facc15; box-shadow: 0 2px 10px #facc15; animation-delay: 0.8s; }
+  .bulb:nth-child(4n+4) { background: #38bdf8; box-shadow: 0 2px 10px #38bdf8; animation-delay: 1.2s; }
+
+  @keyframes bulbGlow {
+    0%, 100% { opacity: 0.55; transform: scale(0.95); }
+    50% { opacity: 1; transform: scale(1.1); }
   }
 
   /* --- LAYOUT --- */
-  .app {
+  .layout {
     display: flex;
     height: 100dvh;
     width: 100%;
@@ -180,242 +152,158 @@ HTML_PAGE = r"""<!DOCTYPE html>
     overflow: hidden;
   }
 
-  /* --- SIDEBAR --- */
   .sidebar {
-    width: 280px;
+    width: 268px;
     flex-shrink: 0;
-    background: var(--panel);
-    backdrop-filter: blur(22px);
-    -webkit-backdrop-filter: blur(22px);
+    background: var(--sidebar);
     border-right: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    padding: 18px 14px;
-    gap: 10px;
+    padding: 20px 14px 14px;
+    gap: 9px;
     z-index: 30;
-    transition: transform 0.35s var(--ease-spring), background 0.35s ease;
+    transition: transform 0.32s var(--ease);
   }
 
-  .sidebar-header {
+  .brand-box {
+    padding: 2px 6px 10px;
+    border-bottom: 1px solid var(--border);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 2px 6px 14px;
-    border-bottom: 1px solid var(--border);
-    margin-bottom: 4px;
   }
-
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 19px;
+  .brand-name {
+    font-size: 18px;
     font-weight: 700;
-    letter-spacing: -0.03em;
-  }
-
-  .brand-icon {
-    width: 30px;
-    height: 30px;
-    border-radius: 9px;
-    background: var(--user-bg);
+    letter-spacing: -0.02em;
     display: flex;
     align-items: center;
-    justify-content: center;
-    box-shadow: 0 4px 14px var(--accent-glow);
-    color: #fff;
+    gap: 8px;
+  }
+  .brand-sub {
+    font-size: 12px;
+    color: var(--muted);
+    padding: 2px 6px 6px;
   }
 
-  .icon-btn {
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
+  .close-sidebar {
+    display: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
     border: 1px solid var(--border);
-    background: var(--surface);
+    background: var(--card);
     color: var(--text);
     cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: transform 0.2s var(--ease-spring), background 0.2s ease, border-color 0.2s ease;
-  }
-  .icon-btn:hover {
-    background: var(--surface-hover);
-    border-color: var(--accent);
-    transform: translateY(-1px);
-  }
-  .icon-btn:active {
-    transform: scale(0.92);
   }
 
-  .close-btn {
-    display: none;
-  }
-
-  /* --- BOTÕES COM ANIMAÇÃO --- */
-  .action-btn {
-    position: relative;
-    overflow: hidden;
+  .nav-btn {
     width: 100%;
-    padding: 11px 14px;
-    border-radius: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
     border: 1px solid var(--border);
-    background: var(--surface);
+    background: var(--card);
     color: var(--text);
     font-family: inherit;
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 500;
     cursor: pointer;
     display: flex;
     align-items: center;
-    gap: 10px;
-    transition: transform 0.22s var(--ease-spring), background 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+    gap: 9px;
+    transition: transform 0.2s var(--ease), background 0.2s ease, border-color 0.2s ease;
   }
-  .action-btn svg {
-    width: 17px;
-    height: 17px;
-    flex-shrink: 0;
-    opacity: 0.9;
-  }
-  .action-btn:hover {
-    background: var(--surface-hover);
+  .nav-btn:hover {
+    background: var(--card-hover);
     border-color: var(--accent);
-    transform: translateY(-1.5px);
+    transform: translateY(-1px);
   }
-  .action-btn:active {
+  .nav-btn:active {
     transform: scale(0.97);
   }
-
-  .action-btn.primary {
-    background: var(--user-bg);
-    color: #fff;
-    border-color: transparent;
+  .nav-btn.primary {
+    background: var(--accent-soft);
+    border-color: rgba(20, 184, 166, 0.35);
+    color: var(--text);
     font-weight: 600;
-    box-shadow: 0 6px 20px var(--accent-glow);
   }
-  .action-btn.primary::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: -100%;
-    width: 60%;
-    height: 100%;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
-    transition: left 0.6s ease;
-  }
-  .action-btn.primary:hover::after {
-    left: 140%;
-  }
-  .action-btn.primary:hover {
-    box-shadow: 0 8px 26px var(--accent-glow);
-    filter: brightness(1.06);
-  }
-
-  .action-btn.danger {
+  .nav-btn.danger {
     color: var(--danger);
     background: var(--danger-bg);
-    border-color: rgba(239, 68, 68, 0.2);
-  }
-  .action-btn.danger:hover {
-    border-color: var(--danger);
-    background: rgba(239, 68, 68, 0.18);
+    border-color: rgba(248, 113, 113, 0.2);
   }
 
-  /* --- PAINEL DE TEMAS ANIMADO --- */
-  .theme-panel {
-    display: grid;
+  .theme-drawer {
+    display: none;
     grid-template-columns: 1fr 1fr;
     gap: 6px;
-    max-height: 0;
-    opacity: 0;
-    overflow: hidden;
-    padding: 0 8px;
-    border-radius: 12px;
-    background: rgba(0, 0, 0, 0.16);
-    border: 1px solid transparent;
-    transition: max-height 0.35s var(--ease-spring), opacity 0.25s ease, padding 0.3s ease, border-color 0.3s ease;
-  }
-  .theme-panel.open {
-    max-height: 180px;
-    opacity: 1;
     padding: 8px;
-    border-color: var(--border);
-  }
-
-  .theme-option {
-    padding: 8px 10px;
-    border-radius: 9px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.2);
     border: 1px solid var(--border);
-    background: var(--surface);
+  }
+  .theme-drawer.open {
+    display: grid;
+    animation: fadeUp 0.22s var(--ease);
+  }
+  .theme-pill {
+    padding: 7px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--card);
     color: var(--text);
-    font-family: inherit;
     font-size: 12px;
     font-weight: 500;
     cursor: pointer;
-    transition: transform 0.2s var(--ease-spring), background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+    transition: all 0.18s ease;
   }
-  .theme-option:hover {
-    transform: translateY(-1px);
+  .theme-pill.active, .theme-pill:hover {
     border-color: var(--accent);
-  }
-  .theme-option:active {
-    transform: scale(0.94);
-  }
-  .theme-option.active {
-    background: var(--accent);
-    color: var(--accent-text);
-    border-color: transparent;
-    font-weight: 600;
-    box-shadow: 0 4px 12px var(--accent-glow);
-  }
-  .theme-option:last-child:nth-child(odd) {
-    grid-column: span 2;
+    background: var(--accent-soft);
   }
 
-  .section-title {
-    margin-top: 8px;
-    padding: 0 6px;
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--muted);
-  }
-
-  .chat-list {
+  .chat-history {
     flex: 1;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 5px;
-    padding-right: 2px;
+    margin-top: 4px;
   }
-
-  .chat-item {
-    padding: 10px 12px;
-    border-radius: 10px;
+  .history-item {
+    padding: 9px 11px;
+    border-radius: 9px;
     border: 1px solid transparent;
     background: transparent;
     color: var(--muted);
-    font-family: inherit;
-    font-size: 13px;
-    font-weight: 500;
+    font-size: 12.5px;
     text-align: left;
     cursor: pointer;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    transition: all 0.2s var(--ease-spring);
   }
-  .chat-item:hover {
-    background: var(--surface);
-    color: var(--text);
-    transform: translateX(3px);
-  }
-  .chat-item.active {
-    background: var(--surface-hover);
+  .history-item.active, .history-item:hover {
+    background: var(--card);
     color: var(--text);
     border-color: var(--border);
+  }
+
+  .sidebar-footer {
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .dot-live {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #22c55e;
+    box-shadow: 0 0 8px #22c55e;
   }
 
   /* --- ÁREA PRINCIPAL --- */
@@ -427,150 +315,201 @@ HTML_PAGE = r"""<!DOCTYPE html>
     height: 100dvh;
   }
 
-  .topbar {
-    height: 60px;
-    flex-shrink: 0;
-    padding: 0 18px;
-    display: flex;
+  .mobile-bar {
+    display: none;
+    height: 54px;
+    padding: 0 14px;
     align-items: center;
     justify-content: space-between;
-    background: var(--panel);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
     border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .menu-toggle {
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    font-size: 18px;
+    cursor: pointer;
   }
 
-  .topbar-left {
+  .content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 28px 20px 18px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* --- HERO INICIAL --- */
+  .hero {
+    max-width: 760px;
+    width: 100%;
+    margin: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 14px;
+    animation: fadeUp 0.4s var(--ease);
+  }
+
+  .orb-wrap {
+    position: relative;
+    width: 74px;
+    height: 74px;
     display: flex;
     align-items: center;
+    justify-content: center;
+    margin-bottom: 4px;
+  }
+  .orb {
+    width: 62px;
+    height: 62px;
+    border-radius: 50%;
+    background: conic-gradient(from 120deg, #14b8a6, #38bdf8, #a855f7, #f43f5e, #14b8a6);
+    box-shadow: 0 0 34px var(--accent-soft);
+    animation: orbSpin 7s linear infinite;
+  }
+  .orb-inner {
+    position: absolute;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.45), rgba(15,23,42,0.85));
+    backdrop-filter: blur(6px);
+  }
+  .hat {
+    position: absolute;
+    top: -12px;
+    right: -4px;
+    font-size: 26px;
+    transform: rotate(18deg);
+    filter: drop-shadow(0 2px 6px rgba(0,0,0,0.4));
+  }
+
+  @keyframes orbSpin {
+    to { transform: rotate(360deg); }
+  }
+
+  .hero h1 {
+    font-size: clamp(26px, 4vw, 38px);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+  .hero-lead {
+    font-size: 14px;
+    color: var(--muted);
+    max-width: 500px;
+    line-height: 1.55;
+  }
+  .hero-note {
+    font-size: 12px;
+    color: var(--muted);
+    opacity: 0.82;
+  }
+
+  .suggestions {
+    margin-top: 12px;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
     gap: 12px;
-    min-width: 0;
+    text-align: left;
   }
 
-  .topbar-title {
-    font-size: 15px;
-    font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .sug-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: transform 0.22s var(--ease), border-color 0.22s ease, background 0.22s ease;
   }
-
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
+  .sug-card:hover {
+    transform: translateY(-3px);
+    border-color: var(--accent);
+    background: var(--card-hover);
+  }
+  .sug-tag {
     font-size: 12px;
     font-weight: 600;
     color: var(--accent);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    padding: 5px 12px;
-    border-radius: 999px;
-    flex-shrink: 0;
   }
-  .status-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 10px var(--accent-glow);
-    animation: pulseDot 2s ease-in-out infinite;
+  .sug-text {
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.45;
   }
 
   /* --- MENSAGENS --- */
-  .messages {
-    flex: 1;
-    overflow-y: auto;
-    padding: 22px 16px 14px;
-    display: flex;
+  .msg-stream {
+    display: none;
+    max-width: 780px;
+    width: 100%;
+    margin: 0 auto;
     flex-direction: column;
-    gap: 14px;
-    scroll-behavior: smooth;
+    gap: 12px;
+  }
+  .msg-stream.active {
+    display: flex;
   }
 
-  .msg-row {
-    width: 100%;
-    max-width: 800px;
-    margin: 0 auto;
+  .msg-line {
     display: flex;
-    animation: msgIn 0.35s var(--ease-spring) both;
+    animation: fadeUp 0.26s var(--ease);
   }
-  .msg-row.user {
-    justify-content: flex-end;
-  }
-  .msg-row.ai {
-    justify-content: flex-start;
-  }
+  .msg-line.user { justify-content: flex-end; }
+  .msg-line.ai { justify-content: flex-start; }
 
   .bubble {
-    max-width: min(84%, 620px);
-    padding: 13px 17px;
-    border-radius: 18px;
-    font-size: 14.5px;
+    max-width: min(82%, 580px);
+    padding: 12px 16px;
+    border-radius: 16px;
+    font-size: 14px;
     line-height: 1.55;
     border: 1px solid var(--border);
     overflow-wrap: anywhere;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
   }
-  .msg-row.user .bubble {
+  .msg-line.user .bubble {
     background: var(--user-bg);
-    color: var(--user-text);
+    color: #fff;
     border-color: transparent;
-    border-bottom-right-radius: 5px;
+    border-bottom-right-radius: 4px;
   }
-  .msg-row.ai .bubble {
+  .msg-line.ai .bubble {
     background: var(--ai-bg);
     color: var(--text);
-    border-bottom-left-radius: 5px;
-    backdrop-filter: blur(12px);
+    border-bottom-left-radius: 4px;
   }
 
-  /* --- INDICADOR DIGITANDO --- */
-  .typing {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 2px;
-  }
-  .typing span {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--accent);
-    animation: typingBounce 1.2s ease-in-out infinite;
-  }
-  .typing span:nth-child(2) { animation-delay: 0.15s; }
-  .typing span:nth-child(3) { animation-delay: 0.3s; }
-
-  /* --- COMPOSER --- */
-  .composer-area {
+  /* --- BARRA INFERIOR --- */
+  .composer-wrap {
+    padding: 10px 20px 14px;
     flex-shrink: 0;
-    padding: 12px 16px 18px;
-    background: linear-gradient(to top, var(--bg) 60%, transparent);
   }
-
-  .composer {
-    max-width: 800px;
+  .composer-box {
+    max-width: 780px;
     margin: 0 auto;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 7px 8px 7px 14px;
     display: flex;
     align-items: center;
     gap: 10px;
-    background: var(--panel);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid var(--border);
-    border-radius: 20px;
-    padding: 7px 7px 7px 18px;
-    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.25);
-    transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s var(--ease-spring);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25);
+    transition: border-color 0.2s ease;
   }
-  .composer:focus-within {
+  .composer-box:focus-within {
     border-color: var(--accent);
-    box-shadow: 0 10px 36px var(--accent-glow);
-    transform: translateY(-1px);
   }
-
-  .composer input {
+  .composer-box input {
     flex: 1;
     min-width: 0;
     border: none;
@@ -578,396 +517,381 @@ HTML_PAGE = r"""<!DOCTYPE html>
     background: transparent;
     color: var(--text);
     font-family: inherit;
-    font-size: 14.5px;
-    padding: 9px 0;
+    font-size: 14px;
   }
-  .composer input::placeholder {
+  .composer-box input::placeholder {
     color: var(--muted);
   }
 
-  .send-btn {
-    width: 44px;
-    height: 44px;
-    border-radius: 14px;
+  .send-circle {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
     border: none;
-    background: var(--user-bg);
-    color: #fff;
+    background: var(--accent);
+    color: #051316;
+    font-weight: 700;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    flex-shrink: 0;
-    box-shadow: 0 4px 16px var(--accent-glow);
-    transition: transform 0.2s var(--ease-spring), filter 0.2s ease;
+    transition: transform 0.18s var(--ease);
   }
-  .send-btn:hover {
-    filter: brightness(1.1);
-    transform: scale(1.05);
+  .send-circle:hover {
+    transform: scale(1.06);
   }
-  .send-btn:active {
-    transform: scale(0.9);
+  .send-circle:active {
+    transform: scale(0.92);
+  }
+
+  .composer-hint {
+    max-width: 780px;
+    margin: 7px auto 0;
+    text-align: center;
+    font-size: 11px;
+    color: var(--muted);
+    opacity: 0.75;
   }
 
   .backdrop {
+    display: none;
     position: fixed;
     inset: 0;
     background: rgba(0, 0, 0, 0.55);
-    backdrop-filter: blur(4px);
     z-index: 20;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.3s ease;
   }
-  .backdrop.open {
-    opacity: 1;
-    pointer-events: auto;
-  }
+  .backdrop.open { display: block; }
 
-  /* --- KEYFRAMES --- */
-  @keyframes spin { to { transform: rotate(360deg); } }
-  @keyframes spinReverse { to { transform: rotate(-360deg); } }
-  @keyframes pulseSoft {
-    0%, 100% { opacity: 0.7; }
-    50% { opacity: 1; }
-  }
-  @keyframes pulseDot {
-    0%, 100% { transform: scale(1); opacity: 1; }
-    50% { transform: scale(1.35); opacity: 0.65; }
-  }
-  @keyframes msgIn {
-    from { opacity: 0; transform: translateY(12px) scale(0.98); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
-  }
-  @keyframes typingBounce {
-    0%, 60%, 100% { transform: translateY(0); opacity: 0.5; }
-    30% { transform: translateY(-5px); opacity: 1; }
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
   }
 
   @media (max-width: 820px) {
+    .mobile-bar { display: flex; }
+    .close-sidebar { display: inline-flex; align-items: center; justify-content: center; }
     .sidebar {
       position: fixed;
       top: 0;
       bottom: 0;
       left: 0;
-      width: 84%;
-      max-width: 300px;
       transform: translateX(-100%);
     }
-    .sidebar.open {
-      transform: translateX(0);
-    }
-    .close-btn {
-      display: inline-flex;
-    }
-    .bubble {
-      max-width: 90%;
-    }
+    .sidebar.open { transform: translateX(0); }
+    .suggestions { grid-template-columns: 1fr; }
   }
 </style>
 </head>
 <body data-theme="escuro">
 
-<div id="loader">
-  <div class="loader-wrap">
-    <div class="loader-ring"></div>
-    <div class="loader-ring-2"></div>
-  </div>
-  <div class="loader-brand">OpenAI</div>
+<div class="string-lights" aria-hidden="true">
+  <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+  <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+  <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
 </div>
 
-<div class="app">
-  <div class="backdrop" id="backdrop" onclick="setSidebar(false)"></div>
+<div class="layout">
+  <div class="backdrop" id="backdrop" onclick="toggleSidebar(false)"></div>
 
   <aside class="sidebar" id="sidebar">
-    <div class="sidebar-header">
-      <div class="brand">
-        <div class="brand-icon">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z"/></svg>
-        </div>
-        OpenAI
-      </div>
-      <button class="icon-btn close-btn" type="button" onclick="setSidebar(false)" aria-label="Fechar menu">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
-      </button>
+    <div class="brand-box">
+      <div class="brand-name">OpenAI <span>👑</span></div>
+      <button class="close-sidebar" type="button" onclick="toggleSidebar(false)">✕</button>
+    </div>
+    <div class="brand-sub">assistente de IA</div>
+
+    <button class="nav-btn primary" type="button" onclick="newChat()">+ Nova conversa</button>
+    <button class="nav-btn" type="button" onclick="toggleThemeDrawer()">🎨 Aparência</button>
+
+    <div class="theme-drawer" id="themeDrawer">
+      <button class="theme-pill" type="button" data-theme="azul" onclick="setTheme('azul')">Azul</button>
+      <button class="theme-pill" type="button" data-theme="neon" onclick="setTheme('neon')">Neon</button>
+      <button class="theme-pill active" type="button" data-theme="escuro" onclick="setTheme('escuro')">Escuro</button>
+      <button class="theme-pill" type="button" data-theme="natalino" onclick="setTheme('natalino')">Natalino</button>
+      <button class="theme-pill" type="button" data-theme="claro" onclick="setTheme('claro')">Claro</button>
     </div>
 
-    <button class="action-btn primary" type="button" onclick="novaConversa()">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-      Nova conversa
+    <button class="nav-btn" type="button" onclick="toggleMusic()">
+      <span id="musicStatus">🎵 Música: desligada</span>
     </button>
 
-    <button class="action-btn" type="button" onclick="toggleThemes()">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
-      Mudar tema
-    </button>
-    <div class="theme-panel open" id="themePanel">
-      <button class="theme-option" type="button" data-t="azul" onclick="selectTheme('azul')">Azul marinho</button>
-      <button class="theme-option" type="button" data-t="neon" onclick="selectTheme('neon')">Neon</button>
-      <button class="theme-option active" type="button" data-t="escuro" onclick="selectTheme('escuro')">Escuro</button>
-      <button class="theme-option" type="button" data-t="natalino" onclick="selectTheme('natalino')">Natalino</button>
-      <button class="theme-option" type="button" data-t="claro" onclick="selectTheme('claro')">Claro</button>
+    <button class="nav-btn danger" type="button" onclick="clearAll()">🗑️ Apagar tudo</button>
+
+    <div class="chat-history" id="chatHistory"></div>
+
+    <div class="sidebar-footer">
+      <span class="dot-live"></span>
+      <span>Online • {{ model_name }}</span>
     </div>
-
-    <button class="action-btn" type="button" id="musicBtn" onclick="toggleMusic()">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-      <span id="musicLabel">Tocar música</span>
-    </button>
-
-    <button class="action-btn danger" type="button" onclick="apagarTudo()">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
-      Apagar tudo
-    </button>
-
-    <div class="section-title">Suas conversas</div>
-    <div class="chat-list" id="chatList"></div>
   </aside>
 
-  <div class="main">
-    <header class="topbar">
-      <div class="topbar-left">
-        <button class="icon-btn" type="button" onclick="setSidebar(true)" aria-label="Abrir menu">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-        </button>
-        <div class="topbar-title" id="topbarTitle">Nova conversa</div>
-      </div>
-      <div class="badge"><span class="status-dot"></span> Online</div>
+  <main class="main">
+    <header class="mobile-bar">
+      <button class="menu-toggle" type="button" onclick="toggleSidebar(true)">☰</button>
+      <strong>OpenAI</strong>
+      <span style="font-size:12px;color:var(--accent);">Online</span>
     </header>
 
-    <div class="messages" id="messages"></div>
+    <section class="content" id="contentArea">
+      <div class="hero" id="heroSection">
+        <div class="orb-wrap">
+          <div class="orb"></div>
+          <div class="orb-inner"></div>
+          <span class="hat" aria-hidden="true">🎅</span>
+        </div>
+        <h1>Olá, eu sou a OpenAI</h1>
+        <p class="hero-lead">Pergunte qualquer coisa, peça ideias, resumos ou códigos para começar uma conversa.</p>
+        <p class="hero-note">Aviso: configure a variável de ambiente de API no Render para respostas reais do modelo.</p>
 
-    <div class="composer-area">
-      <form class="composer" onsubmit="enviarMensagem(event)">
-        <input type="text" id="msgInput" placeholder="Pergunte qualquer coisa..." autocomplete="off" required>
-        <button class="send-btn" type="submit" aria-label="Enviar">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-        </button>
+        <div class="suggestions">
+          <button class="sug-card" type="button" onclick="useSuggestion('Me dê 5 ideias criativas e acessíveis para o fim de ano.')">
+            <span class="sug-tag">Celebração</span>
+            <span class="sug-text">Me dê 5 ideias criativas e acessíveis para o fim de ano.</span>
+          </button>
+          <button class="sug-card" type="button" onclick="useSuggestion('Explique como funciona uma rede neural com analogias simples.')">
+            <span class="sug-tag">Aprender</span>
+            <span class="sug-text">Explique como funciona uma rede neural com analogias simples.</span>
+          </button>
+          <button class="sug-card" type="button" onclick="useSuggestion('Escreva em Python um jogo da forca simples para rodar no terminal.')">
+            <span class="sug-tag">Código</span>
+            <span class="sug-text">Escreva em Python um jogo da forca simples para rodar no terminal.</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="msg-stream" id="msgStream"></div>
+    </section>
+
+    <div class="composer-wrap">
+      <form class="composer-box" onsubmit="sendMessage(event)">
+        <input type="text" id="promptInput" placeholder="Pergunte qualquer coisa à OpenAI..." autocomplete="off" required>
+        <button class="send-circle" type="submit" aria-label="Enviar">➤</button>
       </form>
+      <div class="composer-hint">Enter envia • A OpenAI pode cometer erros, confira informações importantes.</div>
     </div>
-  </div>
+  </main>
 </div>
 
-<audio id="bgMusic" loop>
+<audio id="bgAudio" loop>
   <source src="/static/natal.mp3" type="audio/mpeg">
 </audio>
 
 <script>
-  const STORAGE_CHATS = "openai_chats_v3";
-  const STORAGE_THEME = "openai_theme_v3";
+  const KEY_CHATS = "openai_app_chats_v1";
+  const KEY_THEME = "openai_app_theme_v1";
 
   let chats = [];
-  let activeId = null;
-  let playingMusic = false;
+  let currentId = null;
+  let audioPlaying = false;
 
-  window.addEventListener("load", () => {
-    setTimeout(() => {
-      document.getElementById("loader").classList.add("hide");
-    }, 550);
-  });
-
-  function setSidebar(open) {
+  function toggleSidebar(open) {
     document.getElementById("sidebar").classList.toggle("open", open);
     document.getElementById("backdrop").classList.toggle("open", open);
   }
 
-  function toggleThemes() {
-    document.getElementById("themePanel").classList.toggle("open");
+  function toggleThemeDrawer() {
+    document.getElementById("themeDrawer").classList.toggle("open");
   }
 
-  function selectTheme(theme) {
+  function setTheme(theme) {
     document.body.setAttribute("data-theme", theme);
-    localStorage.setItem(STORAGE_THEME, theme);
-    document.querySelectorAll(".theme-option").forEach(btn => {
-      btn.classList.toggle("active", btn.getAttribute("data-t") === theme);
+    localStorage.setItem(KEY_THEME, theme);
+    document.querySelectorAll(".theme-pill").forEach(btn => {
+      btn.classList.toggle("active", btn.getAttribute("data-theme") === theme);
     });
   }
 
   function toggleMusic() {
-    const audio = document.getElementById("bgMusic");
-    const label = document.getElementById("musicLabel");
-    if (!playingMusic) {
+    const audio = document.getElementById("bgAudio");
+    const label = document.getElementById("musicStatus");
+    if (!audioPlaying) {
       audio.play().then(() => {
-        playingMusic = true;
-        label.textContent = "Pausar música";
+        audioPlaying = true;
+        label.textContent = "🎵 Música: ligada";
       }).catch(() => {
-        label.textContent = "Sem static/natal.mp3";
+        label.textContent = "🎵 Sem static/natal.mp3";
       });
     } else {
       audio.pause();
-      playingMusic = false;
-      label.textContent = "Tocar música";
+      audioPlaying = false;
+      label.textContent = "🎵 Música: desligada";
     }
   }
 
-  function saveChats() {
-    localStorage.setItem(STORAGE_CHATS, JSON.stringify(chats));
+  function persist() {
+    localStorage.setItem(KEY_CHATS, JSON.stringify(chats));
   }
 
-  function createInitialChat() {
+  function newChat() {
     const id = Date.now();
-    chats = [{
-      id,
-      title: "Nova conversa",
-      messages: [{ role: "ai", text: "Nova conversa iniciada! Pode mandar sua pergunta." }]
-    }];
-    activeId = id;
-    saveChats();
+    chats.unshift({ id, title: "Nova conversa", messages: [] });
+    currentId = id;
+    persist();
+    render();
+    toggleSidebar(false);
   }
 
-  function novaConversa() {
-    const id = Date.now();
-    chats.unshift({
-      id,
-      title: "Nova conversa",
-      messages: [{ role: "ai", text: "Nova conversa iniciada! Pode mandar sua pergunta." }]
-    });
-    activeId = id;
-    saveChats();
-    renderAll();
-    setSidebar(false);
-  }
-
-  function apagarTudo() {
-    if (!confirm("Deseja apagar todas as conversas?")) return;
+  function clearAll() {
+    if (!confirm("Apagar todas as conversas?")) return;
     chats = [];
-    activeId = null;
-    localStorage.removeItem(STORAGE_CHATS);
-    createInitialChat();
-    renderAll();
-    setSidebar(false);
+    currentId = null;
+    localStorage.removeItem(KEY_CHATS);
+    newChat();
   }
 
-  function renderChats() {
-    const list = document.getElementById("chatList");
-    list.innerHTML = "";
-    chats.forEach(chat => {
+  function useSuggestion(text) {
+    document.getElementById("promptInput").value = text;
+    document.getElementById("promptInput").focus();
+  }
+
+  function render() {
+    const historyEl = document.getElementById("chatHistory");
+    historyEl.innerHTML = "";
+    chats.forEach(c => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "chat-item" + (chat.id === activeId ? " active" : "");
-      btn.textContent = chat.title;
+      btn.className = "history-item" + (c.id === currentId ? " active" : "");
+      btn.textContent = c.title;
       btn.onclick = () => {
-        activeId = chat.id;
-        renderAll();
-        setSidebar(false);
+        currentId = c.id;
+        render();
+        toggleSidebar(false);
       };
-      list.appendChild(btn);
+      historyEl.appendChild(btn);
     });
-  }
 
-  function appendBubble(role, text, isTyping = false) {
-    const container = document.getElementById("messages");
-    const row = document.createElement("div");
-    row.className = "msg-row " + role;
-    const bubble = document.createElement("div");
-    bubble.className = "bubble";
-    if (isTyping) {
-      row.id = "typingIndicator";
-      bubble.innerHTML = '<div class="typing"><span></span><span></span><span></span></div>';
-    } else {
-      bubble.textContent = text;
+    const activeChat = chats.find(c => c.id === currentId);
+    const hasMessages = activeChat && activeChat.messages.length > 0;
+    document.getElementById("heroSection").style.display = hasMessages ? "none" : "flex";
+
+    const stream = document.getElementById("msgStream");
+    stream.classList.toggle("active", Boolean(hasMessages));
+    stream.innerHTML = "";
+
+    if (hasMessages) {
+      activeChat.messages.forEach(m => {
+        const line = document.createElement("div");
+        line.className = "msg-line " + m.role;
+        const bubble = document.createElement("div");
+        bubble.className = "bubble";
+        bubble.textContent = m.text;
+        line.appendChild(bubble);
+        stream.appendChild(line);
+      });
+      const area = document.getElementById("contentArea");
+      area.scrollTop = area.scrollHeight;
     }
-    row.appendChild(bubble);
-    container.appendChild(row);
-    container.scrollTop = container.scrollHeight;
   }
 
-  function renderMessages() {
-    const container = document.getElementById("messages");
-    container.innerHTML = "";
-    const current = chats.find(c => c.id === activeId);
-    document.getElementById("topbarTitle").textContent = current ? current.title : "OpenAI";
-    if (!current) return;
-    current.messages.forEach(m => appendBubble(m.role, m.text));
-  }
-
-  function renderAll() {
-    renderChats();
-    renderMessages();
-  }
-
-  async function enviarMensagem(event) {
-    event.preventDefault();
-    const input = document.getElementById("msgInput");
+  async function sendMessage(e) {
+    e.preventDefault();
+    const input = document.getElementById("promptInput");
     const text = input.value.trim();
     if (!text) return;
-
     input.value = "";
-    const current = chats.find(c => c.id === activeId);
-    if (!current) return;
 
-    if (current.title === "Nova conversa") {
-      current.title = text.slice(0, 32);
-      document.getElementById("topbarTitle").textContent = current.title;
+    if (!currentId) {
+      currentId = Date.now();
+      chats.unshift({ id: currentId, title: text.slice(0, 30), messages: [] });
     }
+    const chat = chats.find(c => c.id === currentId);
+    if (chat.title === "Nova conversa") chat.title = text.slice(0, 30);
 
-    current.messages.push({ role: "user", text });
-    saveChats();
-    renderChats();
-    appendBubble("user", text);
-    appendBubble("ai", "", true);
+    chat.messages.push({ role: "user", text });
+    persist();
+    render();
 
     try {
-      const resp = await fetch("/api/chat", {
+      const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mensagem: text })
+        body: JSON.stringify({ messages: chat.messages, mensagem: text })
       });
-      const data = await resp.json();
-      const reply = data.resposta || "Não foi possível gerar uma resposta agora.";
-      setTimeout(() => {
-        const indicator = document.getElementById("typingIndicator");
-        if (indicator) indicator.remove();
-        current.messages.push({ role: "ai", text: reply });
-        saveChats();
-        appendBubble("ai", reply);
-      }, 450);
-    } catch (err) {
-      const indicator = document.getElementById("typingIndicator");
-      if (indicator) indicator.remove();
-      current.messages.push({ role: "ai", text: "Erro de comunicação com o servidor." });
-      saveChats();
-      appendBubble("ai", "Erro de comunicação com o servidor.");
+      const data = await res.json();
+      chat.messages.push({ role: "ai", text: data.resposta || "Sem resposta." });
+    } catch {
+      chat.messages.push({ role: "ai", text: "Erro ao conectar com o servidor." });
     }
+
+    persist();
+    render();
   }
 
   (function init() {
-    const savedTheme = localStorage.getItem(STORAGE_THEME) || "escuro";
-    selectTheme(savedTheme);
-
+    setTheme(localStorage.getItem(KEY_THEME) || "escuro");
     try {
-      const raw = localStorage.getItem(STORAGE_CHATS);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          chats = parsed;
-          activeId = chats[0].id;
-        }
+      const saved = JSON.parse(localStorage.getItem(KEY_CHATS) || "[]");
+      if (Array.isArray(saved) && saved.length > 0) {
+        chats = saved;
+        currentId = chats[0].id;
       }
-    } catch (e) {
+    } catch {
       chats = [];
     }
-
-    if (chats.length === 0) {
-      createInitialChat();
-    }
-
-    renderAll();
+    if (chats.length === 0) newChat();
+    else render();
   })();
 </script>
 </body>
 </html>
 """
 
+def call_external_api(messages, fallback_msg):
+    if not AI_API_KEY:
+        return (
+            f'Modo demonstração ativo para: "{fallback_msg}". '
+            "Para respostas reais, adicione AI_API_KEY (ou OPENAI_API_KEY) nas variáveis de ambiente do Render."
+        )
+
+    formatted = [
+        {"role": "assistant" if m.get("role") == "ai" else "user", "content": str(m.get("text", ""))}
+        for m in messages[-12:]
+        if m.get("text")
+    ]
+    if not formatted:
+        formatted = [{"role": "user", "content": fallback_msg}]
+
+    payload = json.dumps({
+        "model": AI_MODEL,
+        "messages": formatted
+    }).encode("utf-8")
+
+    req = urllib.request.Request(
+        AI_API_URL,
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {AI_API_KEY}"
+        },
+        method="POST"
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            choices = data.get("choices") or []
+            if choices and choices[0].get("message", {}).get("content"):
+                return choices[0]["message"]["content"].strip()
+            return "A API respondeu sem conteúdo de texto."
+    except urllib.error.HTTPError as err:
+        return f"Erro HTTP {err.code} ao consultar a API."
+    except Exception:
+        return "Não foi possível completar a requisição na API agora."
+
 @app.route("/")
 def index():
-    return render_template_string(HTML_PAGE)
+    model_label = AI_MODEL if AI_API_KEY else "demo-local"
+    return render_template_string(HTML_PAGE, model_name=model_label)
 
 @app.route("/api/chat", methods=["POST"])
 def chat():
     data = request.get_json(silent=True) or {}
     msg = (data.get("mensagem") or "").strip()
+    msgs = data.get("messages") or []
     if not msg:
         return jsonify({"resposta": "Envie uma mensagem para começar."})
-    return jsonify({"resposta": f'Recebi sua mensagem: "{msg}". Como posso ajudar agora?'})
+    reply = call_external_api(msgs, msg)
+    return jsonify({"resposta": reply})
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
