@@ -1,898 +1,424 @@
-from flask import Flask, render_template_string, request, jsonify
 import os
-import urllib.request
-import urllib.error
-import json
+from flask import Flask, jsonify, render_template_string, request
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "chave-secreta-openai-2026")
 
-AI_API_KEY = os.environ.get("AI_API_KEY") or os.environ.get("OPENAI_API_KEY") or ""
-AI_API_URL = os.environ.get("AI_API_URL") or "https://api.openai.com/v1/chat/completions"
-AI_MODEL = os.environ.get("AI_MODEL") or "gpt-4o-mini"
+# Banco de dados em memória (exemplo).
+# Para salvar permanentemente no Render, você pode conectar um PostgreSQL gratuito ou SQLite depois.
+SCRIPTS_DB = [
+    {
+        "id": 1,
+        "title": "Universal Speed & Jump Boost",
+        "game": "Universal",
+        "category": "Utilitários",
+        "author": "DevHub",
+        "views": "12.4k",
+        "verified": True,
+        "description": "Ajusta a velocidade de caminhada e a altura do pulo do personagem de forma simples e segura.",
+        "code": """-- Universal Speed & Jump Boost
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
 
-HTML_PAGE = r"""<!DOCTYPE html>
+humanoid.WalkSpeed = 32
+humanoid.JumpPower = 75
+
+print("Boost ativado com sucesso!")""",
+    },
+    {
+        "id": 2,
+        "title": "Sistema de Dia e Noite Suave",
+        "game": "Studio / Mapa",
+        "category": "Studio",
+        "author": "LuauMaster",
+        "views": "8.1k",
+        "verified": True,
+        "description": "Script para Roblox Studio que faz a transição contínua de horário no Lighting do seu jogo.",
+        "code": """-- Ciclo Dia e Noite (Coloque em ServerScriptService)
+local Lighting = game:GetService("Lighting")
+local speed = 0.05 -- Quanto maior, mais rápido o tempo passa
+
+while true do
+    Lighting.ClockTime = (Lighting.ClockTime + speed) % 24
+    task.wait(0.1)
+end""",
+    },
+    {
+        "id": 3,
+        "title": "Bloco que Dá Velocidade (Pad)",
+        "game": "Obby / Parkour",
+        "category": "Obby",
+        "author": "ObbyCreator",
+        "views": "5.9k",
+        "verified": False,
+        "description": "Faz qualquer peça (Part) aumentar a velocidade do jogador quando ele pisar nela.",
+        "code": """-- Coloque este Script dentro da Part desejada
+local pad = script.Parent
+local boostSpeed = 50
+local normalSpeed = 16
+local duration = 3
+
+local debounce = {}
+
+pad.Touched:Connect(function(hit)
+    local character = hit.Parent
+    local humanoid = character:FindFirstChild("Humanoid")
+    if humanoid and not debounce[character] then
+        debounce[character] = true
+        humanoid.WalkSpeed = boostSpeed
+        task.wait(duration)
+        humanoid.WalkSpeed = normalSpeed
+        debounce[character] = nil
+    end
+end)""",
+    },
+    {
+        "id": 4,
+        "title": "Notificação Customizada (UI)",
+        "game": "Universal",
+        "category": "Interface",
+        "author": "UIWizard",
+        "views": "15.2k",
+        "verified": True,
+        "description": "Envia uma notificação nativa no canto inferior direito da tela do jogador.",
+        "code": """-- Notificação nativa do Roblox (LocalScript)
+local StarterGui = game:GetService("StarterGui")
+
+StarterGui:SetCore("SendNotification", {
+    Title = "Bem-vindo!";
+    Text = "Obrigado por jogar nosso jogo.";
+    Duration = 5;
+})""",
+    },
+]
+
+HTML_TEMPLATE = """
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>OpenAI — Assistente de IA</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<style>
-  :root {
-    --bg: #070d12;
-    --bg-grad: radial-gradient(circle at 50% 18%, rgba(20, 184, 166, 0.16), transparent 45%),
-               radial-gradient(circle at 80% 85%, rgba(56, 189, 248, 0.1), transparent 45%);
-    --sidebar: #091217;
-    --panel: rgba(13, 24, 31, 0.88);
-    --card: rgba(15, 29, 38, 0.85);
-    --card-hover: rgba(24, 46, 60, 0.95);
-    --text: #f1f5f9;
-    --muted: #94a3b8;
-    --border: rgba(148, 163, 184, 0.16);
-    --accent: #14b8a6;
-    --accent-soft: rgba(20, 184, 166, 0.16);
-    --user-bg: #0d9488;
-    --ai-bg: rgba(15, 29, 38, 0.9);
-    --danger: #f87171;
-    --danger-bg: rgba(248, 113, 113, 0.12);
-    --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  body[data-theme="azul"] {
-    --bg: #051024;
-    --bg-grad: radial-gradient(circle at 50% 18%, rgba(56, 189, 248, 0.18), transparent 48%);
-    --sidebar: #07162e;
-    --panel: rgba(10, 25, 52, 0.9);
-    --card: rgba(13, 32, 66, 0.88);
-    --card-hover: rgba(20, 48, 96, 0.96);
-    --accent: #38bdf8;
-    --accent-soft: rgba(56, 189, 248, 0.16);
-    --user-bg: #0284c7;
-  }
-
-  body[data-theme="neon"] {
-    --bg: #080412;
-    --bg-grad: radial-gradient(circle at 50% 18%, rgba(217, 70, 239, 0.2), transparent 48%);
-    --sidebar: #0d061c;
-    --panel: rgba(20, 10, 40, 0.9);
-    --card: rgba(27, 14, 54, 0.88);
-    --card-hover: rgba(40, 21, 78, 0.96);
-    --accent: #e879f9;
-    --accent-soft: rgba(232, 121, 249, 0.18);
-    --user-bg: #a21caf;
-  }
-
-  body[data-theme="natalino"] {
-    --bg: #140507;
-    --bg-grad: radial-gradient(circle at 50% 18%, rgba(34, 197, 94, 0.14), transparent 45%),
-               radial-gradient(circle at 80% 80%, rgba(239, 68, 68, 0.14), transparent 45%);
-    --sidebar: #1a070a;
-    --panel: rgba(34, 10, 14, 0.9);
-    --card: rgba(44, 13, 18, 0.88);
-    --card-hover: rgba(62, 19, 26, 0.96);
-    --accent: #22c55e;
-    --accent-soft: rgba(34, 197, 94, 0.16);
-    --user-bg: #b91c1c;
-    --border: rgba(250, 204, 21, 0.2);
-  }
-
-  body[data-theme="claro"] {
-    --bg: #f1f5f9;
-    --bg-grad: radial-gradient(circle at 50% 18%, rgba(13, 148, 136, 0.1), transparent 48%);
-    --sidebar: #ffffff;
-    --panel: rgba(255, 255, 255, 0.92);
-    --card: #ffffff;
-    --card-hover: #f8fafc;
-    --text: #0f172a;
-    --muted: #64748b;
-    --border: rgba(15, 23, 42, 0.12);
-    --accent: #0d9488;
-    --accent-soft: rgba(13, 148, 136, 0.12);
-    --user-bg: #0d9488;
-    --ai-bg: #ffffff;
-  }
-
-  * {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  html, body {
-    height: 100%;
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-    background: var(--bg);
-    background-image: var(--bg-grad);
-    color: var(--text);
-    overflow: hidden;
-    transition: background-color 0.35s var(--ease), color 0.25s ease;
-  }
-
-  /* --- LUZES DECORATIVAS --- */
-  .string-lights {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 22px;
-    display: flex;
-    justify-content: space-around;
-    align-items: flex-start;
-    pointer-events: none;
-    z-index: 45;
-    padding: 0 18px;
-  }
-  .bulb {
-    width: 8px;
-    height: 12px;
-    border-radius: 50%;
-    margin-top: 2px;
-    animation: bulbGlow 2.2s ease-in-out infinite;
-  }
-  .bulb:nth-child(4n+1) { background: #ef4444; box-shadow: 0 2px 10px #ef4444; animation-delay: 0s; }
-  .bulb:nth-child(4n+2) { background: #22c55e; box-shadow: 0 2px 10px #22c55e; animation-delay: 0.4s; }
-  .bulb:nth-child(4n+3) { background: #facc15; box-shadow: 0 2px 10px #facc15; animation-delay: 0.8s; }
-  .bulb:nth-child(4n+4) { background: #38bdf8; box-shadow: 0 2px 10px #38bdf8; animation-delay: 1.2s; }
-
-  @keyframes bulbGlow {
-    0%, 100% { opacity: 0.55; transform: scale(0.95); }
-    50% { opacity: 1; transform: scale(1.1); }
-  }
-
-  /* --- LAYOUT --- */
-  .layout {
-    display: flex;
-    height: 100dvh;
-    width: 100%;
-    position: relative;
-    overflow: hidden;
-  }
-
-  .sidebar {
-    width: 268px;
-    flex-shrink: 0;
-    background: var(--sidebar);
-    border-right: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    padding: 20px 14px 14px;
-    gap: 9px;
-    z-index: 30;
-    transition: transform 0.32s var(--ease);
-  }
-
-  .brand-box {
-    padding: 2px 6px 10px;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .brand-name {
-    font-size: 18px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .brand-sub {
-    font-size: 12px;
-    color: var(--muted);
-    padding: 2px 6px 6px;
-  }
-
-  .close-sidebar {
-    display: none;
-    width: 32px;
-    height: 32px;
-    border-radius: 8px;
-    border: 1px solid var(--border);
-    background: var(--card);
-    color: var(--text);
-    cursor: pointer;
-  }
-
-  .nav-btn {
-    width: 100%;
-    padding: 10px 12px;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background: var(--card);
-    color: var(--text);
-    font-family: inherit;
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    transition: transform 0.2s var(--ease), background 0.2s ease, border-color 0.2s ease;
-  }
-  .nav-btn:hover {
-    background: var(--card-hover);
-    border-color: var(--accent);
-    transform: translateY(-1px);
-  }
-  .nav-btn:active {
-    transform: scale(0.97);
-  }
-  .nav-btn.primary {
-    background: var(--accent-soft);
-    border-color: rgba(20, 184, 166, 0.35);
-    color: var(--text);
-    font-weight: 600;
-  }
-  .nav-btn.danger {
-    color: var(--danger);
-    background: var(--danger-bg);
-    border-color: rgba(248, 113, 113, 0.2);
-  }
-
-  .theme-drawer {
-    display: none;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
-    padding: 8px;
-    border-radius: 10px;
-    background: rgba(0, 0, 0, 0.2);
-    border: 1px solid var(--border);
-  }
-  .theme-drawer.open {
-    display: grid;
-    animation: fadeUp 0.22s var(--ease);
-  }
-  .theme-pill {
-    padding: 7px 8px;
-    border-radius: 8px;
-    border: 1px solid var(--border);
-    background: var(--card);
-    color: var(--text);
-    font-size: 12px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: all 0.18s ease;
-  }
-  .theme-pill.active, .theme-pill:hover {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-  }
-
-  .chat-history {
-    flex: 1;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    margin-top: 4px;
-  }
-  .history-item {
-    padding: 9px 11px;
-    border-radius: 9px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--muted);
-    font-size: 12.5px;
-    text-align: left;
-    cursor: pointer;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .history-item.active, .history-item:hover {
-    background: var(--card);
-    color: var(--text);
-    border-color: var(--border);
-  }
-
-  .sidebar-footer {
-    padding-top: 10px;
-    border-top: 1px solid var(--border);
-    font-size: 11.5px;
-    color: var(--muted);
-    display: flex;
-    align-items: center;
-    gap: 7px;
-  }
-  .dot-live {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #22c55e;
-    box-shadow: 0 0 8px #22c55e;
-  }
-
-  /* --- ÁREA PRINCIPAL --- */
-  .main {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    height: 100dvh;
-  }
-
-  .mobile-bar {
-    display: none;
-    height: 54px;
-    padding: 0 14px;
-    align-items: center;
-    justify-content: space-between;
-    border-bottom: 1px solid var(--border);
-    background: var(--panel);
-  }
-  .menu-toggle {
-    width: 36px;
-    height: 36px;
-    border-radius: 9px;
-    border: 1px solid var(--border);
-    background: var(--card);
-    color: var(--text);
-    font-size: 18px;
-    cursor: pointer;
-  }
-
-  .content {
-    flex: 1;
-    overflow-y: auto;
-    padding: 28px 20px 18px;
-    display: flex;
-    flex-direction: column;
-  }
-
-  /* --- HERO INICIAL --- */
-  .hero {
-    max-width: 760px;
-    width: 100%;
-    margin: auto;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    gap: 14px;
-    animation: fadeUp 0.4s var(--ease);
-  }
-
-  .orb-wrap {
-    position: relative;
-    width: 74px;
-    height: 74px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin-bottom: 4px;
-  }
-  .orb {
-    width: 62px;
-    height: 62px;
-    border-radius: 50%;
-    background: conic-gradient(from 120deg, #14b8a6, #38bdf8, #a855f7, #f43f5e, #14b8a6);
-    box-shadow: 0 0 34px var(--accent-soft);
-    animation: orbSpin 7s linear infinite;
-  }
-  .orb-inner {
-    position: absolute;
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.45), rgba(15,23,42,0.85));
-    backdrop-filter: blur(6px);
-  }
-  .hat {
-    position: absolute;
-    top: -12px;
-    right: -4px;
-    font-size: 26px;
-    transform: rotate(18deg);
-    filter: drop-shadow(0 2px 6px rgba(0,0,0,0.4));
-  }
-
-  @keyframes orbSpin {
-    to { transform: rotate(360deg); }
-  }
-
-  .hero h1 {
-    font-size: clamp(26px, 4vw, 38px);
-    font-weight: 700;
-    letter-spacing: -0.03em;
-  }
-  .hero-lead {
-    font-size: 14px;
-    color: var(--muted);
-    max-width: 500px;
-    line-height: 1.55;
-  }
-  .hero-note {
-    font-size: 12px;
-    color: var(--muted);
-    opacity: 0.82;
-  }
-
-  .suggestions {
-    margin-top: 12px;
-    width: 100%;
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 12px;
-    text-align: left;
-  }
-
-  .sug-card {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 14px;
-    cursor: pointer;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    transition: transform 0.22s var(--ease), border-color 0.22s ease, background 0.22s ease;
-  }
-  .sug-card:hover {
-    transform: translateY(-3px);
-    border-color: var(--accent);
-    background: var(--card-hover);
-  }
-  .sug-tag {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--accent);
-  }
-  .sug-text {
-    font-size: 12.5px;
-    color: var(--muted);
-    line-height: 1.45;
-  }
-
-  /* --- MENSAGENS --- */
-  .msg-stream {
-    display: none;
-    max-width: 780px;
-    width: 100%;
-    margin: 0 auto;
-    flex-direction: column;
-    gap: 12px;
-  }
-  .msg-stream.active {
-    display: flex;
-  }
-
-  .msg-line {
-    display: flex;
-    animation: fadeUp 0.26s var(--ease);
-  }
-  .msg-line.user { justify-content: flex-end; }
-  .msg-line.ai { justify-content: flex-start; }
-
-  .bubble {
-    max-width: min(82%, 580px);
-    padding: 12px 16px;
-    border-radius: 16px;
-    font-size: 14px;
-    line-height: 1.55;
-    border: 1px solid var(--border);
-    overflow-wrap: anywhere;
-  }
-  .msg-line.user .bubble {
-    background: var(--user-bg);
-    color: #fff;
-    border-color: transparent;
-    border-bottom-right-radius: 4px;
-  }
-  .msg-line.ai .bubble {
-    background: var(--ai-bg);
-    color: var(--text);
-    border-bottom-left-radius: 4px;
-  }
-
-  /* --- BARRA INFERIOR --- */
-  .composer-wrap {
-    padding: 10px 20px 14px;
-    flex-shrink: 0;
-  }
-  .composer-box {
-    max-width: 780px;
-    margin: 0 auto;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 7px 8px 7px 14px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25);
-    transition: border-color 0.2s ease;
-  }
-  .composer-box:focus-within {
-    border-color: var(--accent);
-  }
-  .composer-box input {
-    flex: 1;
-    min-width: 0;
-    border: none;
-    outline: none;
-    background: transparent;
-    color: var(--text);
-    font-family: inherit;
-    font-size: 14px;
-  }
-  .composer-box input::placeholder {
-    color: var(--muted);
-  }
-
-  .send-circle {
-    width: 38px;
-    height: 38px;
-    border-radius: 50%;
-    border: none;
-    background: var(--accent);
-    color: #051316;
-    font-weight: 700;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: transform 0.18s var(--ease);
-  }
-  .send-circle:hover {
-    transform: scale(1.06);
-  }
-  .send-circle:active {
-    transform: scale(0.92);
-  }
-
-  .composer-hint {
-    max-width: 780px;
-    margin: 7px auto 0;
-    text-align: center;
-    font-size: 11px;
-    color: var(--muted);
-    opacity: 0.75;
-  }
-
-  .backdrop {
-    display: none;
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.55);
-    z-index: 20;
-  }
-  .backdrop.open { display: block; }
-
-  @keyframes fadeUp {
-    from { opacity: 0; transform: translateY(8px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-
-  @media (max-width: 820px) {
-    .mobile-bar { display: flex; }
-    .close-sidebar { display: inline-flex; align-items: center; justify-content: center; }
-    .sidebar {
-      position: fixed;
-      top: 0;
-      bottom: 0;
-      left: 0;
-      transform: translateX(-100%);
-    }
-    .sidebar.open { transform: translateX(0); }
-    .suggestions { grid-template-columns: 1fr; }
-  }
-</style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BloxScripts • Hub Moderno de Scripts Roblox</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #09090b;
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(124, 58, 237, 0.14) 0px, transparent 50%),
+                radial-gradient(at 100% 0%, rgba(59, 130, 246, 0.12) 0px, transparent 50%);
+            color: #f4f4f5;
+        }
+        code, pre { font-family: 'JetBrains Mono', monospace; }
+        .glass {
+            background: rgba(24, 24, 27, 0.65);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .glass-hover:hover {
+            border-color: rgba(139, 92, 246, 0.5);
+            transform: translateY(-2px);
+        }
+    </style>
 </head>
-<body data-theme="escuro">
+<body class="min-h-screen flex flex-col">
 
-<div class="string-lights" aria-hidden="true">
-  <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
-  <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
-  <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
-</div>
+    <!-- Navbar -->
+    <nav class="sticky top-0 z-40 glass border-b border-white/10">
+        <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-blue-500 flex items-center justify-center shadow-lg shadow-violet-600/20">
+                    <i class="fa-solid fa-code text-white text-sm"></i>
+                </div>
+                <span class="font-extrabold text-xl tracking-tight">Blox<span class="text-violet-400">Scripts</span></span>
+            </div>
+            <button onclick="openSubmitModal()" class="bg-violet-600 hover:bg-violet-500 transition px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 shadow-lg shadow-violet-600/25">
+                <i class="fa-solid fa-plus"></i>
+                <span>Enviar Script</span>
+            </button>
+        </div>
+    </nav>
 
-<div class="layout">
-  <div class="backdrop" id="backdrop" onclick="toggleSidebar(false)"></div>
+    <!-- Hero -->
+    <header class="max-w-6xl mx-auto px-4 pt-12 pb-8 text-center">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full glass text-xs font-medium text-violet-300 mb-5">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            Scripts Luau atualizados e organizados
+        </div>
+        <h1 class="text-4xl md:text-5xl font-extrabold tracking-tight mb-4">
+            Encontre os melhores <span class="bg-gradient-to-r from-violet-400 to-blue-400 bg-clip-text text-transparent">scripts para Roblox</span>
+        </h1>
+        <p class="text-zinc-400 max-w-2xl mx-auto text-sm md:text-base mb-8">
+            Biblioteca rápida, limpa e profissional para desenvolvedores e criadores no Roblox Studio. Pesquise, visualize e copie em um clique.
+        </p>
 
-  <aside class="sidebar" id="sidebar">
-    <div class="brand-box">
-      <div class="brand-name">OpenAI <span>👑</span></div>
-      <button class="close-sidebar" type="button" onclick="toggleSidebar(false)">✕</button>
-    </div>
-    <div class="brand-sub">assistente de IA</div>
+        <!-- Search & Filters -->
+        <div class="max-w-2xl mx-auto relative mb-6">
+            <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-zinc-400"></i>
+            <input id="searchInput" type="text" placeholder="Buscar por nome, jogo ou autor..." 
+                class="w-full glass rounded-2xl py-3.5 pl-11 pr-4 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-violet-500 transition">
+        </div>
 
-    <button class="nav-btn primary" type="button" onclick="newChat()">+ Nova conversa</button>
-    <button class="nav-btn" type="button" onclick="toggleThemeDrawer()">🎨 Aparência</button>
-
-    <div class="theme-drawer" id="themeDrawer">
-      <button class="theme-pill" type="button" data-theme="azul" onclick="setTheme('azul')">Azul</button>
-      <button class="theme-pill" type="button" data-theme="neon" onclick="setTheme('neon')">Neon</button>
-      <button class="theme-pill active" type="button" data-theme="escuro" onclick="setTheme('escuro')">Escuro</button>
-      <button class="theme-pill" type="button" data-theme="natalino" onclick="setTheme('natalino')">Natalino</button>
-      <button class="theme-pill" type="button" data-theme="claro" onclick="setTheme('claro')">Claro</button>
-    </div>
-
-    <button class="nav-btn" type="button" onclick="toggleMusic()">
-      <span id="musicStatus">🎵 Música: desligada</span>
-    </button>
-
-    <button class="nav-btn danger" type="button" onclick="clearAll()">🗑️ Apagar tudo</button>
-
-    <div class="chat-history" id="chatHistory"></div>
-
-    <div class="sidebar-footer">
-      <span class="dot-live"></span>
-      <span>Online • {{ model_name }}</span>
-    </div>
-  </aside>
-
-  <main class="main">
-    <header class="mobile-bar">
-      <button class="menu-toggle" type="button" onclick="toggleSidebar(true)">☰</button>
-      <strong>OpenAI</strong>
-      <span style="font-size:12px;color:var(--accent);">Online</span>
+        <div id="categoryFilters" class="flex flex-wrap justify-center gap-2">
+            <button data-cat="Todos" class="cat-btn active px-4 py-1.5 rounded-full text-xs font-semibold bg-violet-600 text-white transition">Todos</button>
+            <button data-cat="Utilitários" class="cat-btn px-4 py-1.5 rounded-full text-xs font-semibold glass text-zinc-300 hover:text-white transition">Utilitários</button>
+            <button data-cat="Studio" class="cat-btn px-4 py-1.5 rounded-full text-xs font-semibold glass text-zinc-300 hover:text-white transition">Studio</button>
+            <button data-cat="Obby" class="cat-btn px-4 py-1.5 rounded-full text-xs font-semibold glass text-zinc-300 hover:text-white transition">Obby</button>
+            <button data-cat="Interface" class="cat-btn px-4 py-1.5 rounded-full text-xs font-semibold glass text-zinc-300 hover:text-white transition">Interface</button>
+        </div>
     </header>
 
-    <section class="content" id="contentArea">
-      <div class="hero" id="heroSection">
-        <div class="orb-wrap">
-          <div class="orb"></div>
-          <div class="orb-inner"></div>
-          <span class="hat" aria-hidden="true">🎅</span>
+    <!-- Scripts Grid -->
+    <main class="max-w-6xl mx-auto px-4 pb-16 flex-1 w-full">
+        <div id="scriptsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+        <div id="emptyState" class="hidden text-center py-16 text-zinc-500">
+            <i class="fa-regular fa-folder-open text-4xl mb-3"></i>
+            <p class="text-sm">Nenhum script encontrado para essa busca.</p>
         </div>
-        <h1>Olá, eu sou a OpenAI</h1>
-        <p class="hero-lead">Pergunte qualquer coisa, peça ideias, resumos ou códigos para começar uma conversa.</p>
-        <p class="hero-note">Aviso: configure a variável de ambiente de API no Render para respostas reais do modelo.</p>
+    </main>
 
-        <div class="suggestions">
-          <button class="sug-card" type="button" onclick="useSuggestion('Me dê 5 ideias criativas e acessíveis para o fim de ano.')">
-            <span class="sug-tag">Celebração</span>
-            <span class="sug-text">Me dê 5 ideias criativas e acessíveis para o fim de ano.</span>
-          </button>
-          <button class="sug-card" type="button" onclick="useSuggestion('Explique como funciona uma rede neural com analogias simples.')">
-            <span class="sug-tag">Aprender</span>
-            <span class="sug-text">Explique como funciona uma rede neural com analogias simples.</span>
-          </button>
-          <button class="sug-card" type="button" onclick="useSuggestion('Escreva em Python um jogo da forca simples para rodar no terminal.')">
-            <span class="sug-tag">Código</span>
-            <span class="sug-text">Escreva em Python um jogo da forca simples para rodar no terminal.</span>
-          </button>
+    <!-- Modal: Visualizar Script -->
+    <div id="viewModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div class="glass w-full max-w-2xl rounded-2xl overflow-hidden shadow-2xl border border-white/15">
+            <div class="p-5 border-b border-white/10 flex items-start justify-between gap-4">
+                <div>
+                    <div class="flex items-center gap-2 mb-1">
+                        <span id="modalCategory" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-violet-500/20 text-violet-300"></span>
+                        <span id="modalGame" class="text-xs text-zinc-400"></span>
+                    </div>
+                    <h2 id="modalTitle" class="text-xl font-bold text-white"></h2>
+                    <p id="modalDesc" class="text-sm text-zinc-400 mt-1"></p>
+                </div>
+                <button onclick="closeViewModal()" class="text-zinc-400 hover:text-white p-1">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+            <div class="p-5 bg-zinc-950/70">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs text-zinc-400 font-medium">Código Luau</span>
+                    <button id="copyBtn" onclick="copyCurrentCode()" class="text-xs bg-violet-600 hover:bg-violet-500 text-white px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 transition">
+                        <i class="fa-regular fa-copy"></i>
+                        <span>Copiar código</span>
+                    </button>
+                </div>
+                <pre class="bg-black/60 border border-white/10 rounded-xl p-4 overflow-x-auto text-xs text-emerald-300 leading-relaxed max-h-80"><code id="modalCode"></code></pre>
+            </div>
         </div>
-      </div>
-
-      <div class="msg-stream" id="msgStream"></div>
-    </section>
-
-    <div class="composer-wrap">
-      <form class="composer-box" onsubmit="sendMessage(event)">
-        <input type="text" id="promptInput" placeholder="Pergunte qualquer coisa à OpenAI..." autocomplete="off" required>
-        <button class="send-circle" type="submit" aria-label="Enviar">➤</button>
-      </form>
-      <div class="composer-hint">Enter envia • A OpenAI pode cometer erros, confira informações importantes.</div>
     </div>
-  </main>
-</div>
 
-<audio id="bgAudio" loop>
-  <source src="/static/natal.mp3" type="audio/mpeg">
-</audio>
+    <!-- Modal: Adicionar Script -->
+    <div id="submitModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div class="glass w-full max-w-lg rounded-2xl overflow-hidden shadow-2xl border border-white/15">
+            <div class="p-5 border-b border-white/10 flex items-center justify-between">
+                <h2 class="text-lg font-bold">Publicar novo script</h2>
+                <button onclick="closeSubmitModal()" class="text-zinc-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <form id="submitForm" class="p-5 space-y-4">
+                <div>
+                    <label class="block text-xs text-zinc-400 mb-1">Título</label>
+                    <input required name="title" type="text" placeholder="Ex: Sistema de Moedas" class="w-full bg-zinc-900/80 border border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs text-zinc-400 mb-1">Jogo / Tipo</label>
+                        <input required name="game" type="text" placeholder="Ex: Universal" class="w-full bg-zinc-900/80 border border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-zinc-400 mb-1">Categoria</label>
+                        <select name="category" class="w-full bg-zinc-900/80 border border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+                            <option value="Utilitários">Utilitários</option>
+                            <option value="Studio">Studio</option>
+                            <option value="Obby">Obby</option>
+                            <option value="Interface">Interface</option>
+                        </select>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs text-zinc-400 mb-1">Descrição curta</label>
+                    <input required name="description" type="text" placeholder="O que esse script faz?" class="w-full bg-zinc-900/80 border border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+                </div>
+                <div>
+                    <label class="block text-xs text-zinc-400 mb-1">Código Luau</label>
+                    <textarea required name="code" rows="5" placeholder="-- Cole seu script aqui..." class="w-full bg-zinc-900/80 border border-white/10 rounded-xl px-3 py-2 text-xs font-mono focus:outline-none focus:border-violet-500"></textarea>
+                </div>
+                <button type="submit" class="w-full bg-violet-600 hover:bg-violet-500 py-2.5 rounded-xl font-semibold text-sm transition">
+                    Publicar Script
+                </button>
+            </form>
+        </div>
+    </div>
 
-<script>
-  const KEY_CHATS = "openai_app_chats_v1";
-  const KEY_THEME = "openai_app_theme_v1";
+    <footer class="border-t border-white/10 py-6 text-center text-xs text-zinc-500">
+        BloxScripts • Hospedado com Python (Flask) + Render
+    </footer>
 
-  let chats = [];
-  let currentId = null;
-  let audioPlaying = false;
+    <script>
+        let allScripts = [];
+        let activeCategory = 'Todos';
+        let currentCode = '';
 
-  function toggleSidebar(open) {
-    document.getElementById("sidebar").classList.toggle("open", open);
-    document.getElementById("backdrop").classList.toggle("open", open);
-  }
+        async function loadScripts() {
+            const res = await fetch('/api/scripts');
+            allScripts = await res.json();
+            renderScripts();
+        }
 
-  function toggleThemeDrawer() {
-    document.getElementById("themeDrawer").classList.toggle("open");
-  }
+        function renderScripts() {
+            const query = document.getElementById('searchInput').value.toLowerCase();
+            const grid = document.getElementById('scriptsGrid');
+            const empty = document.getElementById('emptyState');
 
-  function setTheme(theme) {
-    document.body.setAttribute("data-theme", theme);
-    localStorage.setItem(KEY_THEME, theme);
-    document.querySelectorAll(".theme-pill").forEach(btn => {
-      btn.classList.toggle("active", btn.getAttribute("data-theme") === theme);
-    });
-  }
+            const filtered = allScripts.filter(s => {
+                const matchCat = activeCategory === 'Todos' || s.category === activeCategory;
+                const matchSearch = s.title.toLowerCase().includes(query) || 
+                                    s.game.toLowerCase().includes(query) || 
+                                    s.author.toLowerCase().includes(query);
+                return matchCat && matchSearch;
+            });
 
-  function toggleMusic() {
-    const audio = document.getElementById("bgAudio");
-    const label = document.getElementById("musicStatus");
-    if (!audioPlaying) {
-      audio.play().then(() => {
-        audioPlaying = true;
-        label.textContent = "🎵 Música: ligada";
-      }).catch(() => {
-        label.textContent = "🎵 Sem static/natal.mp3";
-      });
-    } else {
-      audio.pause();
-      audioPlaying = false;
-      label.textContent = "🎵 Música: desligada";
-    }
-  }
+            if (filtered.length === 0) {
+                grid.innerHTML = '';
+                empty.classList.remove('hidden');
+                return;
+            }
+            empty.classList.add('hidden');
 
-  function persist() {
-    localStorage.setItem(KEY_CHATS, JSON.stringify(chats));
-  }
+            grid.innerHTML = filtered.map(s => `
+                <article class="glass glass-hover rounded-2xl p-5 flex flex-col justify-between transition duration-200 cursor-pointer" onclick="openViewModal(${s.id})">
+                    <div>
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/20">${s.category}</span>
+                            <span class="text-xs text-zinc-400 flex items-center gap-1">
+                                <i class="fa-regular fa-eye"></i> ${s.views}
+                            </span>
+                        </div>
+                        <h3 class="font-bold text-base text-white mb-1 flex items-center gap-1.5">
+                            ${s.title}
+                            ${s.verified ? '<i class="fa-solid fa-circle-check text-blue-400 text-xs" title="Verificado"></i>' : ''}
+                        </h3>
+                        <p class="text-xs text-zinc-400 line-clamp-2 mb-4">${s.description}</p>
+                    </div>
+                    <div class="flex items-center justify-between pt-3 border-t border-white/10 text-xs text-zinc-400">
+                        <span><i class="fa-solid fa-gamepad mr-1"></i>${s.game}</span>
+                        <span class="text-violet-400 font-medium">Ver código →</span>
+                    </div>
+                </article>
+            `).join('');
+        }
 
-  function newChat() {
-    const id = Date.now();
-    chats.unshift({ id, title: "Nova conversa", messages: [] });
-    currentId = id;
-    persist();
-    render();
-    toggleSidebar(false);
-  }
+        function openViewModal(id) {
+            const s = allScripts.find(item => item.id === id);
+            if (!s) return;
+            currentCode = s.code;
+            document.getElementById('modalCategory').textContent = s.category;
+            document.getElementById('modalGame').textContent = s.game + ' • por ' + s.author;
+            document.getElementById('modalTitle').textContent = s.title;
+            document.getElementById('modalDesc').textContent = s.description;
+            document.getElementById('modalCode').textContent = s.code;
+            document.getElementById('copyBtn').innerHTML = '<i class="fa-regular fa-copy"></i><span>Copiar código</span>';
+            const modal = document.getElementById('viewModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
 
-  function clearAll() {
-    if (!confirm("Apagar todas as conversas?")) return;
-    chats = [];
-    currentId = null;
-    localStorage.removeItem(KEY_CHATS);
-    newChat();
-  }
+        function closeViewModal() {
+            const modal = document.getElementById('viewModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
 
-  function useSuggestion(text) {
-    document.getElementById("promptInput").value = text;
-    document.getElementById("promptInput").focus();
-  }
+        async function copyCurrentCode() {
+            await navigator.clipboard.writeText(currentCode);
+            const btn = document.getElementById('copyBtn');
+            btn.innerHTML = '<i class="fa-solid fa-check"></i><span>Copiado!</span>';
+            setTimeout(() => {
+                btn.innerHTML = '<i class="fa-regular fa-copy"></i><span>Copiar código</span>';
+            }, 2000);
+        }
 
-  function render() {
-    const historyEl = document.getElementById("chatHistory");
-    historyEl.innerHTML = "";
-    chats.forEach(c => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "history-item" + (c.id === currentId ? " active" : "");
-      btn.textContent = c.title;
-      btn.onclick = () => {
-        currentId = c.id;
-        render();
-        toggleSidebar(false);
-      };
-      historyEl.appendChild(btn);
-    });
+        function openSubmitModal() {
+            const modal = document.getElementById('submitModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
 
-    const activeChat = chats.find(c => c.id === currentId);
-    const hasMessages = activeChat && activeChat.messages.length > 0;
-    document.getElementById("heroSection").style.display = hasMessages ? "none" : "flex";
+        function closeSubmitModal() {
+            const modal = document.getElementById('submitModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
 
-    const stream = document.getElementById("msgStream");
-    stream.classList.toggle("active", Boolean(hasMessages));
-    stream.innerHTML = "";
+        document.getElementById('searchInput').addEventListener('input', renderScripts);
 
-    if (hasMessages) {
-      activeChat.messages.forEach(m => {
-        const line = document.createElement("div");
-        line.className = "msg-line " + m.role;
-        const bubble = document.createElement("div");
-        bubble.className = "bubble";
-        bubble.textContent = m.text;
-        line.appendChild(bubble);
-        stream.appendChild(line);
-      });
-      const area = document.getElementById("contentArea");
-      area.scrollTop = area.scrollHeight;
-    }
-  }
+        document.querySelectorAll('.cat-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.cat-btn').forEach(b => {
+                    b.classList.remove('bg-violet-600', 'text-white');
+                    b.classList.add('glass', 'text-zinc-300');
+                });
+                btn.classList.add('bg-violet-600', 'text-white');
+                btn.classList.remove('glass', 'text-zinc-300');
+                activeCategory = btn.dataset.cat;
+                renderScripts();
+            });
+        });
 
-  async function sendMessage(e) {
-    e.preventDefault();
-    const input = document.getElementById("promptInput");
-    const text = input.value.trim();
-    if (!text) return;
-    input.value = "";
+        document.getElementById('submitForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const formData = new FormData(e.target);
+            const payload = Object.fromEntries(formData.entries());
+            const res = await fetch('/api/scripts', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            if (res.ok) {
+                e.target.reset();
+                closeSubmitModal();
+                loadScripts();
+            }
+        });
 
-    if (!currentId) {
-      currentId = Date.now();
-      chats.unshift({ id: currentId, title: text.slice(0, 30), messages: [] });
-    }
-    const chat = chats.find(c => c.id === currentId);
-    if (chat.title === "Nova conversa") chat.title = text.slice(0, 30);
-
-    chat.messages.push({ role: "user", text });
-    persist();
-    render();
-
-    try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: chat.messages, mensagem: text })
-      });
-      const data = await res.json();
-      chat.messages.push({ role: "ai", text: data.resposta || "Sem resposta." });
-    } catch {
-      chat.messages.push({ role: "ai", text: "Erro ao conectar com o servidor." });
-    }
-
-    persist();
-    render();
-  }
-
-  (function init() {
-    setTheme(localStorage.getItem(KEY_THEME) || "escuro");
-    try {
-      const saved = JSON.parse(localStorage.getItem(KEY_CHATS) || "[]");
-      if (Array.isArray(saved) && saved.length > 0) {
-        chats = saved;
-        currentId = chats[0].id;
-      }
-    } catch {
-      chats = [];
-    }
-    if (chats.length === 0) newChat();
-    else render();
-  })();
-</script>
+        loadScripts();
+    </script>
 </body>
 </html>
 """
 
-def call_external_api(messages, fallback_msg):
-    if not AI_API_KEY:
-        return (
-            f'Modo demonstração ativo para: "{fallback_msg}". '
-            "Para respostas reais, adicione AI_API_KEY (ou OPENAI_API_KEY) nas variáveis de ambiente do Render."
-        )
-
-    formatted = [
-        {"role": "assistant" if m.get("role") == "ai" else "user", "content": str(m.get("text", ""))}
-        for m in messages[-12:]
-        if m.get("text")
-    ]
-    if not formatted:
-        formatted = [{"role": "user", "content": fallback_msg}]
-
-    payload = json.dumps({
-        "model": AI_MODEL,
-        "messages": formatted
-    }).encode("utf-8")
-
-    req = urllib.request.Request(
-        AI_API_URL,
-        data=payload,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {AI_API_KEY}"
-        },
-        method="POST"
-    )
-
-    try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            choices = data.get("choices") or []
-            if choices and choices[0].get("message", {}).get("content"):
-                return choices[0]["message"]["content"].strip()
-            return "A API respondeu sem conteúdo de texto."
-    except urllib.error.HTTPError as err:
-        return f"Erro HTTP {err.code} ao consultar a API."
-    except Exception:
-        return "Não foi possível completar a requisição na API agora."
 
 @app.route("/")
 def index():
-    model_label = AI_MODEL if AI_API_KEY else "demo-local"
-    return render_template_string(HTML_PAGE, model_name=model_label)
+    return render_template_string(HTML_TEMPLATE)
 
-@app.route("/api/chat", methods=["POST"])
-def chat():
-    data = request.get_json(silent=True) or {}
-    msg = (data.get("mensagem") or "").strip()
-    msgs = data.get("messages") or []
-    if not msg:
-        return jsonify({"resposta": "Envie uma mensagem para começar."})
-    reply = call_external_api(msgs, msg)
-    return jsonify({"resposta": reply})
+
+@app.route("/api/scripts", methods=["GET"])
+def get_scripts():
+    return jsonify(SCRIPTS_DB)
+
+
+@app.route("/api/scripts", methods=["POST"])
+def add_script():
+    data = request.get_json() or {}
+    new_id = max((s["id"] for s in SCRIPTS_DB), default=0) + 1
+    new_script = {
+        "id": new_id,
+        "title": data.get("title", "Sem título").strip(),
+        "game": data.get("game", "Universal").strip(),
+        "category": data.get("category", "Utilitários").strip(),
+        "author": "Comunidade",
+        "views": "1",
+        "verified": False,
+        "description": data.get("description", "").strip(),
+        "code": data.get("code", "").strip(),
+    }
+    SCRIPTS_DB.insert(0, new_script)
+    return jsonify(new_script), 201
+
 
 if __name__ == "__main__":
+    # Render define a variável PORT automaticamente
     port = int(os.environ.get("PORT", 5000))
-    app.run(host="0.0.0.0", port=port)
+    app.run(host="0.0.0.0", port=port, debug=False)
